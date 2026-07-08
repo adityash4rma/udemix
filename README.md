@@ -14,7 +14,7 @@ pip install -r requirements.txt
 
 ```sh
 # Download a specific course
-python main.py "https://www.udemy.com/course/reverse-engineering-ghidra/" --cookies cookies.json --output ./my_courses
+python main.py "https://www.udemy.com/course/name/" --cookies cookies.json --output ./my_courses
 
 # Download only chapters 1, 3, 4, and 5
 python main.py "https://www.udemy.com/course/course-name/"  --cookies cookies.json -o ./downloads --chapter-filter 1,3-5
