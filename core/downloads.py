@@ -47,6 +47,21 @@ def download_file(session: requests.Session, url: str, dest: Path) -> int:
         raise
 
 
+class DrmEncryptedError(Exception):
+    """HLS stream is FairPlay/DRM encrypted and cannot be decrypted by ffmpeg."""
+
+
+def _hls_looks_encrypted(hls_url: str, stderr: str) -> bool:
+    if "/cbcs/" in hls_url:
+        return True
+    s = stderr or ""
+    if "data:text/plain;base64" in s and "key file" in s:
+        return True
+    if "EXT-X-KEY" in s and ("data:" in s or "fairplay" in s.lower()):
+        return True
+    return False
+
+
 def download_hls_video(session: requests.Session, hls_url: str, dest: Path) -> int:
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -65,7 +80,10 @@ def download_hls_video(session: requests.Session, hls_url: str, dest: Path) -> i
     except FileNotFoundError:
         raise RuntimeError("ffmpeg not found. Install ffmpeg (apt install ffmpeg / brew install ffmpeg)")
     except subprocess.CalledProcessError as e:
-        tail = (e.stderr or "").strip().splitlines()[-15:]
+        stderr = e.stderr or ""
+        if _hls_looks_encrypted(hls_url, stderr):
+            raise DrmEncryptedError(hls_url)
+        tail = stderr.strip().splitlines()[-15:]
         raise RuntimeError("ffmpeg failed (exit %s):\n%s" % (e.returncode, "\n".join(tail)))
 
 
@@ -124,7 +142,14 @@ def download_video(session: requests.Session, portal: str, course_id: int,
         if best:
             print(f"    [DL] {title} ({best['height']}p @ stream_urls)")
             if best["is_hls"]:
-                return download_hls_video(session, best["url"], fpath), False
+                try:
+                    return download_hls_video(session, best["url"], fpath), False
+                except DrmEncryptedError:
+                    print(f"    [DRM] {title} (FairPlay/CBCS encrypted HLS, skipping)")
+                    return 0, True
+                except RuntimeError as e:
+                    print(f"    [FAIL] {title}: {e}")
+                    return 0, False
             return download_file(session, best["url"], fpath), False
 
     du = asset.get("download_urls") or {}
@@ -158,7 +183,14 @@ def download_video(session: requests.Session, portal: str, course_id: int,
             return download_file(session, best["url"], fpath), False
     if hls_url:
         print(f"    [DL] {title} (HLS @ media_sources)")
-        return download_hls_video(session, hls_url, fpath), False
+        try:
+            return download_hls_video(session, hls_url, fpath), False
+        except DrmEncryptedError:
+            print(f"    [DRM] {title} (FairPlay/CBCS encrypted HLS, skipping)")
+            return 0, True
+        except RuntimeError as e:
+            print(f"    [FAIL] {title}: {e}")
+            return 0, False
 
     if drm_signaled:
         print(f"    [DRM] {title} (DRM-protected, skipping)")
