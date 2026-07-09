@@ -65,7 +65,8 @@ def download_hls_video(session: requests.Session, hls_url: str, dest: Path) -> i
     except FileNotFoundError:
         raise RuntimeError("ffmpeg not found. Install ffmpeg (apt install ffmpeg / brew install ffmpeg)")
     except subprocess.CalledProcessError as e:
-        raise RuntimeError(f"ffmpeg failed: {e.stderr[:500]}")
+        tail = (e.stderr or "").strip().splitlines()[-15:]
+        raise RuntimeError("ffmpeg failed (exit %s):\n%s" % (e.returncode, "\n".join(tail)))
 
 
 def pick_best_source(sources: list[dict], target: Optional[int] = None) -> Optional[dict]:
